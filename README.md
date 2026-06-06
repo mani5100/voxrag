@@ -2,7 +2,9 @@
 
 ## Project Overview
 
-The ProspectPulse AI SDR Assistant is a comprehensive AI-powered Sales Development Representative system that combines a **FastAPI backend** with a **Next.js frontend** featuring **VAPI voice integration**. The backend provides intelligent conversational AI, document processing, and RAG (Retrieval-Augmented Generation) capabilities specifically optimized for voice interactions. The system uses Supabase (PostgreSQL with pgvector) for database operations and vector storage, enabling real-time semantic search and natural voice conversations powered by LangChain, LangGraph, and VAPI.
+- The ProspectPulse AI SDR Assistant is a comprehensive AI-powered Sales Development Representative system that combines a **FastAPI backend** with a **Next.js frontend** featuring **VAPI voice integration**. 
+- The backend provides intelligent conversational AI, document processing, and RAG (Retrieval-Augmented Generation) capabilities specifically optimized for voice interactions. 
+- The system uses Supabase (PostgreSQL with pgvector) for database operations and vector storage, enabling real-time semantic search and natural voice conversations powered by LangChain, LangGraph, and VAPI.
 
 ### [SYSTEM ARCHITECTURE](SystemArchitecture.md)
 
