@@ -15,6 +15,9 @@ export class ApiError extends Error {
 
 // ── Shapes ─────────────────────────────────────────────────────────────
 
+/** The signed-in account. Admins can also add shared documents. */
+export type Account = { id: string; email: string; role: "user" | "admin"; created_at: string };
+
 export type Conversation = {
   thread_id: string;
   title: string;
@@ -41,10 +44,12 @@ export type Source = {
   content: string;
 };
 
-/** One stored document, as listed by the API (file-level metadata). */
+/** One stored document, as listed by the API (file-level metadata). `shared`: an admin added it
+ *  for everyone; otherwise it's the signed-in person's own. */
 export type StoredDocument = {
   document_id: string;
   source: string;
+  shared: boolean;
   file_type?: string;
   size_bytes?: number;
   ingested_at?: string;
@@ -54,20 +59,34 @@ export type StoredDocument = {
   [key: string]: unknown;
 };
 
+/** What indexing made of an upload (a job's `result` once it's ready). */
+export type IngestResult = {
+  status: "created" | "replaced" | "skipped";
+  document_id: string;
+  source: string;
+  chunks?: number;
+  replaced_document_ids?: string[];
+  /** For "skipped": the name the identical file is already stored under. */
+  stored_as?: string;
+};
+
+/** An upload being indexed in the background: queued → processing → ready or failed. */
+export type UploadJob = {
+  job_id: string;
+  filename: string;
+  size_bytes: number;
+  shared: boolean;
+  status: "queued" | "processing" | "ready" | "failed";
+  result: IngestResult | null;
+  error: string | null;
+  created_at: string;
+  updated_at: string;
+};
+
+/** Accepted files become jobs; files that can't be indexed are rejected at once, with the reason. */
 export type UploadResult = {
-  status: "completed";
-  successful_uploads: Array<{
-    status: string;
-    document_id: string;
-    source: string;
-    chunks?: number;
-    reason?: string;
-    stored_as?: string;
-    replaced_document_ids?: string[];
-  }>;
-  failed_uploads: Array<{ filename: string; error: string }>;
-  total_processed: number;
-  total_failed: number;
+  jobs: UploadJob[];
+  rejected: Array<{ filename: string; error: string }>;
 };
 
 export type Health = { status: "ok" | "degraded"; qdrant: boolean };
@@ -101,8 +120,18 @@ async function send(path: string, init?: RequestInit): Promise<Response> {
     if (error instanceof DOMException && error.name === "AbortError") throw error;
     throw new ApiError("Can't reach VoxRAG. Check your connection and try again.", 0);
   }
-  if (!response.ok) throw new ApiError(await errorMessage(response), response.status);
+  if (!response.ok) {
+    // The session ended (expired, or the account was deleted elsewhere): the proxy has cleared
+    // the cookie, so sign in again and come back here.
+    if (response.status === 401 && typeof window !== "undefined") goToSignIn();
+    throw new ApiError(await errorMessage(response), response.status);
+  }
   return response;
+}
+
+function goToSignIn() {
+  const here = window.location.pathname + window.location.search;
+  window.location.assign(here === "/chat" ? "/login" : `/login?next=${encodeURIComponent(here)}`);
 }
 
 async function errorMessage(response: Response): Promise<string> {
@@ -128,19 +157,25 @@ export const getConversation = (threadId: string) =>
 export const deleteConversation = (threadId: string) =>
   request<{ status: string }>(`/conversations/${encodeURIComponent(threadId)}`, { method: "DELETE" });
 
-export const listDocuments = () =>
-  request<{ documents: StoredDocument[] }>("/documents").then((r) => r.documents);
+export const listDocuments = (scope: "all" | "mine" | "shared" = "all") =>
+  request<{ documents: StoredDocument[] }>(`/documents?scope=${scope}`).then((r) => r.documents);
 
 export const deleteDocument = (documentId: string) =>
   request<{ status: string; chunks_deleted: number }>(`/documents/${encodeURIComponent(documentId)}`, {
     method: "DELETE",
   });
 
-export function uploadDocuments(files: File[], signal?: AbortSignal) {
+/** Hands files over for indexing. `shared` (admins only) makes them searchable by everyone. */
+export function uploadDocuments(files: File[], options: { shared?: boolean; signal?: AbortSignal } = {}) {
   const form = new FormData();
   for (const file of files) form.append("file", file, file.name);
-  return request<UploadResult>("/upload_document", { method: "POST", body: form, signal });
+  form.append("scope", options.shared ? "shared" : "mine");
+  return request<UploadResult>("/upload_document", { method: "POST", body: form, signal: options.signal });
 }
+
+/** Your uploads and how their indexing went, newest first. */
+export const listUploads = (limit = 50) =>
+  request<{ jobs: UploadJob[] }>(`/documents/jobs?limit=${limit}`).then((r) => r.jobs);
 
 export const getHealth = () => request<Health>("/health");
 
@@ -228,3 +263,43 @@ async function* toStreamEvents(response: Response): AsyncGenerator<StreamEvent> 
     }
   }
 }
+
+// ── Accounts ───────────────────────────────────────────────────────────
+// Signing in and up go to /api/auth/*, which keeps the token in an httpOnly cookie.
+
+async function authRequest(path: string, body?: object): Promise<Response> {
+  let response: Response;
+  try {
+    response = await fetch(path, {
+      method: "POST",
+      headers: body ? { "content-type": "application/json" } : undefined,
+      body: body ? JSON.stringify(body) : undefined,
+    });
+  } catch {
+    throw new ApiError("Can't reach VoxRAG. Check your connection and try again.", 0);
+  }
+  if (!response.ok) throw new ApiError(await errorMessage(response), response.status);
+  return response;
+}
+
+export async function signIn(email: string, password: string): Promise<Account> {
+  return (await (await authRequest("/api/auth/login", { email, password })).json()).user;
+}
+
+export async function signUp(email: string, password: string): Promise<Account> {
+  return (await (await authRequest("/api/auth/register", { email, password })).json()).user;
+}
+
+export async function signOut(): Promise<void> {
+  await authRequest("/api/auth/logout");
+}
+
+export const getAccount = () => request<Account>("/auth/me");
+
+/** Deletes the account and everything it owns. Signs out too. */
+export const deleteAccount = (password: string) =>
+  request<{ deleted: { documents: number; conversations: number; uploads: number } }>("/auth/me", {
+    method: "DELETE",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ password }),
+  });

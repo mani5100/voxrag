@@ -19,9 +19,12 @@ const THREAD_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
  *  conversations with the chat (?thread=<id> continues one). */
 export function VoiceMode() {
   const requested = useSearchParams().get("thread");
+  // The saved conversation ("Open in chat" goes there). A new one picks its id with the first
+  // question (pendingId) and takes it, and its address, only once the server has saved an answer.
   const [threadId, setThreadId] = useState<string | null>(
     requested && THREAD_PATTERN.test(requested) ? requested : null,
   );
+  const pendingId = useRef<string | null>(null);
   const [phase, setPhase] = useState<Phase>("idle");
   const [question, setQuestion] = useState("");
   const [answer, setAnswer] = useState("");
@@ -82,12 +85,7 @@ export function VoiceMode() {
       setNotice("Nothing was recorded. Press the button and try again.");
       return;
     }
-    let id = threadId;
-    if (!id) {
-      id = crypto.randomUUID();
-      setThreadId(id);
-      window.history.replaceState(null, "", `/voice?thread=${encodeURIComponent(id)}`);
-    }
+    const id = threadId ?? (pendingId.current ??= crypto.randomUUID());
     setPhase("thinking");
     setQuestion("");
     setAnswer("");
@@ -111,6 +109,10 @@ export function VoiceMode() {
         } else if (event.type === "audio_error") {
           setNotice("This answer couldn't be spoken. It's written above.");
         } else if (event.type === "done") {
+          if (!threadId) {
+            setThreadId(id);
+            window.history.replaceState(null, "", `/voice?thread=${encodeURIComponent(id)}`);
+          }
           setSources((list) => list.map((s) => ({ ...s, cited: event.cited.includes(s.ref) })));
         } else if (event.type === "error") {
           failed = true;

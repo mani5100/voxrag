@@ -66,6 +66,10 @@ function ChatThread({
   const [loadError, setLoadError] = useState<string | null>(null);
   const [generating, setGenerating] = useState(false);
   const threadId = useRef(initialThreadId);
+  // Whether the conversation exists on the server. A new chat picks its id with the first
+  // question, but the server saves it only when an answer completes; until then the address stays
+  // /chat, so a failed first question doesn't leave a link to a conversation that isn't there.
+  const [saved, setSaved] = useState(Boolean(initialThreadId));
   const controller = useRef<AbortController | null>(null);
 
   // ── Loading an existing conversation ────────────────────────────────
@@ -122,10 +126,7 @@ function ChatThread({
   async function run(turn: Omit<Turn, "id" | "answer" | "sources" | "status">, open: (options: StreamOptions) => AsyncGenerator<StreamEvent>) {
     getPlayer().stop(); // a new question interrupts the previous answer
     if (speak) getPlayer().unlock();
-    if (!threadId.current) {
-      threadId.current = crypto.randomUUID();
-      onThreadCreated(threadId.current);
-    }
+    threadId.current ??= crypto.randomUUID();
     const id = crypto.randomUUID();
     setTurns((list) => [...list, { ...turn, id, answer: "", sources: [], status: "streaming" }]);
     setGenerating(true);
@@ -133,7 +134,7 @@ function ChatThread({
 
     const abort = new AbortController();
     controller.current = abort;
-    let saved = false;
+    let completed = false;
     try {
       for await (const event of open({ threadId: threadId.current, signal: abort.signal, speak })) {
         switch (event.type) {
@@ -154,7 +155,7 @@ function ChatThread({
             update(id, () => ({ audioError: "This answer couldn't be spoken. The text is complete." }));
             break;
           case "done":
-            saved = true;
+            completed = true;
             update(id, (t) => ({
               status: "done",
               sources: t.sources.map((s) => ({ ...s, cited: event.cited.includes(s.ref) })),
@@ -179,7 +180,13 @@ function ChatThread({
     } finally {
       if (controller.current === abort) controller.current = null;
       setGenerating(false);
-      if (saved) void refresh(); // the rail shows the new conversation, or moves this one to the top
+      if (completed) {
+        if (!saved) {
+          setSaved(true);
+          onThreadCreated(threadId.current); // now it has an address
+        }
+        void refresh(); // the rail shows the new conversation, or moves this one to the top
+      }
     }
   }
 
@@ -235,13 +242,15 @@ function ChatThread({
         }}
         className="min-h-0 flex-1 overflow-y-auto"
       >
+        {/* The questions are the visible headings (h2); this names the page for screen readers. */}
+        {!empty && <h1 className="sr-only">Conversation</h1>}
         {empty ? (
           <EmptyChat />
         ) : load === "loading" ? (
           <p className="px-6 pt-12 text-graphite md:px-16">Loading conversation…</p>
         ) : (
           <div className="max-w-[64rem] space-y-16 px-6 pt-12 pb-10 md:px-16 md:pt-16">
-            {threadId.current && (
+            {saved && threadId.current && (
               <Link
                 href={`/voice?thread=${encodeURIComponent(threadId.current)}`}
                 className="-mb-8 inline-flex items-center gap-2 rounded-full bg-cobalt px-3.5 py-1.5 text-sm font-medium text-paper hover:bg-cobalt-deep"

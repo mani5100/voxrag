@@ -94,7 +94,7 @@ export function Composer({
             event.preventDefault();
             submit();
           }}
-          className="flex max-w-3xl items-end gap-2 rounded-[1.75rem] border border-line bg-white p-2 pl-3 shadow-[0_1px_0_var(--color-line)] focus-within:border-ink"
+          className="flex max-w-3xl items-end gap-2 rounded-[1.75rem] border border-line bg-white p-2 pl-3 shadow-[0_1px_0_var(--color-line)] focus-within:border-ink focus-within:shadow-[0_0_0_1px_var(--color-ink)]"
         >
           <button
             type="button"

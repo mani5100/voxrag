@@ -8,7 +8,9 @@ const nextConfig: NextConfig = {
   async redirects() {
     return [
       { source: "/", destination: "/chat", permanent: false },
-      { source: "/admin", destination: "/admin/documents", permanent: false },
+      // The documents page used to be admin-only; everyone has documents now.
+      { source: "/admin", destination: "/documents", permanent: false },
+      { source: "/admin/documents", destination: "/documents", permanent: false },
     ];
   },
   turbopack: {

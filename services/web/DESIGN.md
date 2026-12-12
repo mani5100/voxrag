@@ -2,7 +2,7 @@
 
 **Subject.** A voice-first assistant that answers people's questions from their organisation's
 own documents (handbooks, policies, guides). Audience: the people asking (chat, voice) and the
-people who add the documents (admin area). Primary job: a short, trustworthy answer, spoken or
+people who add the documents (documents area; admins also add shared ones). Primary job: a short, trustworthy answer, spoken or
 written, with the passages it came from in view.
 
 **Concept: a script read aloud.** A conversation is set like a script: the question is the line
@@ -18,7 +18,7 @@ field where cobalt glows only while voice is live (a full cobalt field tired the
 | paper    | `#F4F5FA` | Main reading surface (cool, not cream) |
 | rail     | `#E6E8F2` | History rail, quiet surfaces |
 | line     | `#CDD1E3` | Borders, dividers |
-| ink      | `#161B3D` | Text; also the admin area's surface (backstage = ink) |
+| ink      | `#161B3D` | Text; also the documents area's surface (backstage = ink) |
 | graphite | `#565C7A` | Secondary text |
 | cobalt   | `#2E3AF0` | Voice and the user's main action (mic, speaking signal, voice links) |
 | night    | `#0C1030` | Voice mode's field: deep and low-glare, for long spoken conversations |
@@ -53,7 +53,7 @@ hierarchy: circles for the mic, a pill for the composer, 6px for everything else
 ## Principles
 
 1. Boldness is spent on the voice: cobalt + condensed questions. Everything else stays quiet.
-2. Colour means something: cobalt = voice / your action, live = recording, ink band = admin,
+2. Colour means something: cobalt = voice / your action, live = recording, ink band = the documents area (backstage),
    night field = voice mode (its cobalt glow appears only while listening or speaking).
 3. One motion moment: the cobalt signal while speech plays. Motion otherwise only answers an action.
 4. Copy is plain and specific; errors say what happened and what to do.
