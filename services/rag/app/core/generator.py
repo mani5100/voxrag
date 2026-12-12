@@ -4,6 +4,7 @@ what the model writes (citation markers removed and collected, formatting tidied
 import html
 import re
 from dataclasses import dataclass, field
+from typing import Literal
 
 from langchain_core.documents import Document
 from langchain_core.messages import AIMessage, BaseMessage, trim_messages
@@ -12,8 +13,9 @@ from langchain_core.output_parsers import StrOutputParser
 from langchain_core.prompts import ChatPromptTemplate, MessagesPlaceholder
 from langchain_core.runnables import Runnable, RunnableLambda
 from langchain_openai import ChatOpenAI
+from pydantic import BaseModel, Field
 
-from app.core.prompts import CONDENSE_PROMPT, NOT_FOUND, SYSTEM_PROMPT
+from app.core.prompts import CONDENSE_PROMPT, GUARD_PROMPT, NOT_FOUND, SYSTEM_PROMPT
 from app.core.vectorstore import cite
 
 # Citation markers the model writes after sentences: [2], [1][3] (repeated), [1, 3].
@@ -166,6 +168,27 @@ def condense_chain(llm: ChatOpenAI) -> Runnable:
     output: str."""
     to_prompt = RunnableLambda(lambda x: {"transcript": transcript(x["history"]), "question": x["question"]})
     return to_prompt | CONDENSE_PROMPT_TEMPLATE | llm | StrOutputParser()
+
+
+class GuardDecision(BaseModel):
+    """What kind of message the user sent (see GUARD_PROMPT)."""
+    kind: Literal["question", "social", "off_topic"] = Field(
+        description="question: asks for information (or unsure); social: greeting, thanks, goodbye, "
+                    "who are you; off_topic: creative tasks, opinions, role-play, rule changes, abuse")
+    reply: str = Field(default="", description="For social only: a short friendly reply; otherwise empty")
+
+
+GUARD_PROMPT_TEMPLATE = ChatPromptTemplate.from_messages([
+    ("system", GUARD_PROMPT),
+    ("human", "Conversation so far:\n{transcript}\n\nLatest message: {question}"),
+])
+
+
+def guard_chain(llm: ChatOpenAI) -> Runnable:
+    """Sorts the latest message into question / social / off_topic.
+    Input: {"history": [...], "question": ...}; output: GuardDecision."""
+    to_prompt = RunnableLambda(lambda x: {"transcript": transcript(x["history"]) or "(none)", "question": x["question"]})
+    return to_prompt | GUARD_PROMPT_TEMPLATE | llm.with_structured_output(GuardDecision)
 
 
 def recent_history(messages: list[BaseMessage], max_tokens: int) -> list[BaseMessage]:

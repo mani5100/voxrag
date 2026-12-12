@@ -23,7 +23,7 @@ from app.core.generator import CitationFilter, message_sources, source_list as _
 from app.core.speech import SentenceBuffer
 from app.core.transcriber import AudioInput, NoSpeechError
 from app.core.vectorstore import OWNER, SHARED
-from app.graphs.query import GENERATE_NODE, display_text, thread_config
+from app.graphs.query import GENERATE_NODE, REPLY_NODE, UNDERSTAND_NODE, display_text, thread_config
 from app.schemas import THREAD_ID_PATTERN, QueryRequest, SpeakRequest
 
 logger = logging.getLogger(__name__)
@@ -116,10 +116,15 @@ async def get_job(request: Request, user: CurrentUser, job_id: str):
 
 
 def _timings(timings: dict) -> dict:
+    """ms per stage. Greetings and other replies skip search and the answer model (0 here); the
+    guardrail runs at the same time as the follow-up rewrite, so it adds only its excess."""
+    stage = lambda name: timings.get(name, 0.0)  # noqa: E731
     out = {
-        "retrieval": round(timings["rewrite"] + timings["search"] + timings["rerank"]),
-        "generation": round(timings["generation"]),
+        "retrieval": round(stage("rewrite") + stage("search") + stage("rerank")),
+        "generation": round(stage("generation")),
     }
+    if "guard" in timings:
+        out["guard"] = round(timings["guard"])
     if "transcription" in timings:
         out["transcription"] = round(timings["transcription"])
     return out
@@ -144,10 +149,13 @@ async def _run_query(request: Request, user_id: str, inputs: dict, thread_id: st
     answer = state["answer"]
     response = {
         "thread_id": thread_id,
+        # question (answered from the documents), social / off_topic (the guardrail replied),
+        # not_found (no passage scored high enough)
+        "kind": state.get("kind", "question"),
         "search_query": state["search_query"],
         "answer": answer.text,
         "cited": answer.cited,
-        "sources": _sources(state["documents"], answer.cited),
+        "sources": _sources(state.get("documents", []), answer.cited),
         "model": request.app.state.llm_model,
         "usage": answer.usage,
         "timings_ms": _timings(state["timings"]),
@@ -166,7 +174,9 @@ async def _stream_query(request: Request, user_id: str, inputs: dict, thread_id:
                         speak: bool = False) -> StreamingResponse:
     """Server-sent events: `transcript` (spoken questions only), one `sources` event, then `token`
     events (plain text, citation markers already removed), then `done` with
-    {cited, usage, thread_id, search_query} (or `error`). Also an `X-Thread-Id` header.
+    {cited, usage, thread_id, search_query, kind} (or `error`). Also an `X-Thread-Id` header.
+    A greeting or other guardrail reply has no passages: `sources` is [] and the reply comes as
+    `token`s like an answer (and is spoken with speak=True).
 
     With speak=True the answer is also spoken while it is written: `audio` events
     {seq, sentence, text?, pcm16_base64, sample_rate} (16-bit mono PCM, in playing order) arrive
@@ -185,8 +195,11 @@ async def _stream_query(request: Request, user_id: str, inputs: dict, thread_id:
                 continue
             if "transcribe" in payload:
                 transcript = payload["transcribe"]["transcription"]
-            if "condense_question" in payload:
-                search_query = payload["condense_question"]["search_query"]
+            if UNDERSTAND_NODE in payload:
+                search_query = payload[UNDERSTAND_NODE]["search_query"]
+                if payload[UNDERSTAND_NODE]["kind"] != "question":  # nothing to search: a reply follows
+                    documents = []
+                    break
             if "rerank" in payload:
                 documents = payload["rerank"]["documents"]
                 break
@@ -240,7 +253,12 @@ async def _stream_query(request: Request, user_id: str, inputs: dict, thread_id:
                         await emit(tail)
                     answer = payload[GENERATE_NODE]["answer"]
                     done = {"cited": answer.cited, "usage": answer.usage,
-                            "thread_id": thread_id, "search_query": search_query}
+                            "thread_id": thread_id, "search_query": search_query, "kind": "question"}
+                elif REPLY_NODE in payload:  # a greeting, off-topic or not-found reply: whole, at once
+                    answer = payload[REPLY_NODE]["answer"]
+                    await emit(answer.text)
+                    done = {"cited": [], "usage": answer.usage, "thread_id": thread_id,
+                            "search_query": search_query, "kind": payload[REPLY_NODE]["kind"]}
             if speaking:
                 if buffer and (rest := buffer.flush()):
                     await sentences.put(rest)

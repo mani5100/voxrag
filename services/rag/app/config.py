@@ -36,6 +36,16 @@ class Settings(BaseSettings):
     history_max_tokens: int = 1500  # earlier turns sent to the LLM (newest first)
     condense_max_tokens: int = 100  # the rewritten standalone question
 
+    # Guardrail: before searching, sort each message into question / social / off_topic, at the
+    # same time as the follow-up rewrite. Greetings get a short reply, requests that aren't looking
+    # something up get a one-line scope reply; questions go on to search and answer. If the check
+    # fails, the message is answered as a question.
+    guardrail_enabled: bool = True
+    guard_max_tokens: int = 80
+    # Optional: when the best reranked passage scores below this, answer "couldn't find" without
+    # calling the LLM. None = off. Pick it from scripts/eval_guardrail.py's measured scores.
+    min_rerank_score: float | None = None
+
     # Speech-to-text (OpenAI). gpt-4o-mini-transcribe shuts down on 26 Feb 2027: then use gpt-transcribe.
     transcribe_model: str = "gpt-4o-mini-transcribe"
     transcribe_language: str | None = "en"  # ISO-639-1; empty = detect from the audio

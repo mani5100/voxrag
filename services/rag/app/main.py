@@ -21,7 +21,7 @@ from app.chunking.splitter import MarkdownSectionSplitter
 from app.config import get_settings
 from app.core.auth import TokenIssuer
 from app.core.conversations import ConversationIndex
-from app.core.generator import answer_chain, chat_model, condense_chain
+from app.core.generator import answer_chain, chat_model, condense_chain, guard_chain
 from app.core.reranker import CrossEncoderCompressor
 from app.core.speech import TTSClient
 from app.core.transcriber import OpenAITranscriber
@@ -102,6 +102,10 @@ async def lifespan(app: FastAPI):
     # Rewrites follow-ups into standalone questions: same model, deterministic, short.
     condense_llm = chat_model(settings.llm_model, 0.0, settings.condense_max_tokens,
                               settings.openai_max_retries, settings.openai_api_key)
+    # The guardrail: sorts each message (question / social / off_topic) while the rewrite runs.
+    # One retry: it's on every question's path, and if it fails the message is a question anyway.
+    guard = guard_chain(chat_model(settings.llm_model, 0.0, settings.guard_max_tokens, 1,
+                                   settings.openai_api_key)) if settings.guardrail_enabled else None
     checkpointer, memory_store, users, jobs = await open_memory(settings.checkpoint_db_url, stack)
     conversations = ConversationIndex(memory_store)
     transcriber = OpenAITranscriber(settings.openai_api_key, settings.transcribe_model, settings.transcribe_language,
@@ -131,6 +135,7 @@ async def lifespan(app: FastAPI):
     app.state.query_graph = build_query_graph(
         retriever, reranker, answer_chain(llm), condense_chain(condense_llm), settings.retrieval_mode,
         checkpointer, settings.history_max_tokens, transcriber, conversations,
+        guard=guard, min_rerank_score=settings.min_rerank_score,
     )
     try:
         yield

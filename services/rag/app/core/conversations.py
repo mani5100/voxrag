@@ -12,7 +12,9 @@ CHECKPOINT_DB_URL=memory):
 
     namespace ("conversations", user_id), key thread_id -> {"title", "turns"}  (+ created_at, updated_at)
 
-The title is the conversation's first question; turns counts question/answer pairs.
+The title is the conversation's first question; turns counts question/answer pairs. A
+conversation that opens with small talk ("hi") gets that as a provisional title ("provisional":
+true), which its first real question replaces.
 """
 
 import logging
@@ -54,14 +56,20 @@ class ConversationIndex:
             raise ValueError("A conversation needs a user")
         return (ROOT, user_id)
 
-    async def record_turn(self, user_id: str, thread_id: str, question: str) -> None:
-        """Called after a turn is answered: creates the entry on the first turn, then counts turns."""
+    async def record_turn(self, user_id: str, thread_id: str, question: str, is_question: bool = True) -> None:
+        """Called after a turn is answered: creates the entry on the first turn, then counts turns.
+        `is_question` False (a greeting, small talk): the title is only provisional until the first
+        real question."""
         namespace = self._namespace(user_id)
         item = await self.store.aget(namespace, thread_id)
         if item is None:
             value = {"title": make_title(question), "turns": 1}
+            if not is_question:
+                value["provisional"] = True
         else:
             value = {**item.value, "turns": item.value.get("turns", 0) + 1}
+            if is_question and value.pop("provisional", False):
+                value["title"] = make_title(question)
         await self.store.aput(namespace, thread_id, value, index=False)
 
     async def list(self, user_id: str, limit: int = 50, offset: int = 0) -> list[dict]:

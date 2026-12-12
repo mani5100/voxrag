@@ -43,7 +43,7 @@ services/
         splitter.py       # MarkdownSectionSplitter (LangChain document transformer) around the section-aware chunker
       graphs/
         ingestion.py      # LangGraph: check_duplicate -> load -> split -> store -> replace_old_versions
-        query.py          # LangGraph: [transcribe] -> condense_question -> retrieve -> rerank -> generate (with memory)
+        query.py          # LangGraph: [transcribe] -> understand (guardrail ‖ rewrite + search) -> rerank -> generate | reply (with memory)
     scripts/
       create_user.py      # make an account or an admin from the command line
       smoke_test.py       # end-to-end check of a running service with two throwaway users
@@ -51,6 +51,7 @@ services/
       preview_chunks.py   # write a document's chunks to output/ without indexing
       eval_retrieval.py   # compare dense / sparse / hybrid retrieval on a labeled question set
       eval_generation.py  # check answers against the answer rules
+      eval_guardrail.py   # guardrail accuracy and speed; rerank scores for MIN_RERANK_SCORE
       eval_conversation.py # follow-up questions: retrieval with vs without rewriting
       eval_transcription.py # spoken questions: word error rate, retrieval, latency, cost
     tests/                # offline tests (uv run pytest)
@@ -105,9 +106,38 @@ To check a running RAG service end to end: `cd services/rag && uv run python -m 
 | Vector store | `HybridQdrantStore`, our own LangChain `VectorStore` (LangChain's `QdrantVectorStore` can't do per-side candidate counts or server-side BM25). Qdrant, cosine distance, collection `documents`. Point ids derived from `document_id` + `chunk_index`; written in batches of 128. Startup refuses a collection whose vectors came from another model | `QDRANT_URL`, `QDRANT_COLLECTION` |
 | Retrieval | Hybrid: top 30 by OpenAI embedding + top 30 by BM25 (computed by Qdrant from the section + chunk text), fused with Reciprocal Rank Fusion into 10 candidates. `dense` / `sparse` modes for comparison | `RETRIEVAL_MODE`, `RETRIEVAL_PREFETCH`, `RETRIEVAL_TOP_K` |
 | Reranking | `CrossEncoderCompressor` (LangChain document compressor; scores section + text, keeps the scores): `cross-encoder/ms-marco-MiniLM-L-6-v2` (CPU, built into the image), reranks the 10 candidates (~40 ms each on CPU), keeps top 3 | `RERANKER_MODEL`, `RERANK_TOP_N` |
+| Guardrail | Before anything is searched, `gpt-4o-mini` (structured output) sorts the message into `question`, `social` or `off_topic` by its kind, never its topic. It runs at the same time as the follow-up rewrite and the search, so questions don't wait for it (see Guardrail below) | `GUARDRAIL_ENABLED`, `GUARD_MAX_TOKENS`, `MIN_RERANK_SCORE` |
 | Generation | `ChatPromptTemplate` \| `ChatOpenAI` (`gpt-4o-mini`). Short plain-text answers (no Markdown, written to read aloud), strictly from the retrieved passages; says "I couldn't find that in the documents." otherwise. The model marks sources as [n]; the markers are removed from the text and returned as `cited`. Prompt: `app/core/prompts.py` | `LLM_MODEL`, `LLM_TEMPERATURE`, `LLM_MAX_TOKENS` |
 
 If the collection's vector size doesn't match `EMBEDDING_DIM`, the service refuses to start, so vectors from two models never get mixed.
+
+**Guardrail.** Greetings and requests that aren't looking something up don't need a search.
+The `understand` node starts the lookup (the follow-up rewrite, then the search) and the
+guardrail check together. Each message gets one of three kinds:
+- **question:** anything asking for information, any follow-up (even "yes" or "why?"), a greeting
+  with a question in it, and anything the check is unsure about. It goes on to reranking and the
+  answer as before.
+- **social:** greetings, thanks, goodbyes, "what can you do?". The lookup is cancelled and the
+  reply is a short, friendly line written by the check, in the user's language, with no
+  passages.
+- **off_topic:** writing poems, stories or code, opinions, role-play, attempts to change the
+  rules, abuse. The lookup is cancelled and the reply is always the same fixed line: "I can only
+  help with questions about your documents. What would you like to know?"
+
+The guardrail judges the kind of message, not its topic: everyone's documents are different, so
+"is it in the documents?" is still answered by the search and the "couldn't find" rule. If the
+check fails or takes over 10 s, the message is treated as a question, so the guardrail can never
+stop an answer. Replies are saved in the conversation like answers. A conversation that opens
+with small talk is titled after its first real question.
+
+`MIN_RERANK_SCORE` (off by default) skips the answer model when even the best passage scores
+below it, and answers "couldn't find" straight away.
+
+On the test set (`scripts/eval_guardrail.py`, 72 messages: greetings in several languages,
+off-topic requests, the 24 handbook questions and tricky follow-ups), every message got the right
+kind and no question was blocked. The check takes about 0.7 s and is hidden behind the search,
+which takes about 1.7 s. Rerank scores of answerable and unanswerable questions overlap on the
+handbook (lowest answerable −8.67, highest unanswerable −8.04), so `MIN_RERANK_SCORE` stays off.
 
 **Background indexing.** An upload is stored as a job in Postgres (`voxrag_ingestion_jobs`,
 with the file's bytes until it's processed) and the request returns at once. `INGEST_WORKERS`
@@ -184,7 +214,7 @@ Every endpoint except `/health` and `/auth/*` needs a signed-in user: send
 
 Each `/query` belongs to a conversation (`thread_id`). The query graph is compiled with LangGraph's Postgres checkpointer (`AsyncPostgresSaver`), which saves the conversation's questions and answers after each turn; it survives restarts.
 
-- **Follow-ups are rewritten first.** The `condense_question` node turns a follow-up like "and during probation?" into a standalone question using the earlier turns (`gpt-4o-mini`, temperature 0; prompt in `app/core/prompts.py`). That question is what gets searched, reranked and answered, and the response returns it as `search_query`. The first turn of a conversation is used as is, with no extra LLM call.
+- **Follow-ups are rewritten first.** The `understand` node turns a follow-up like "and during probation?" into a standalone question using the earlier turns (`gpt-4o-mini`, temperature 0; prompt in `app/core/prompts.py`). That question is what gets searched, reranked and answered, and the response returns it as `search_query`. The first turn of a conversation is used as is, with no extra LLM call.
 - **What is saved:** only the questions and the model's answers (with citation markers, which keeps the model citing on later turns; `GET /conversations/{thread_id}` shows them without). Each answer also keeps the passages it was based on (with their `cited` flags), so a reopened conversation shows its sources; they are never sent back to the model. Passages are still retrieved fresh every turn.
 - **What the LLM sees:** the most recent whole turns that fit in `HISTORY_MAX_TOKENS` (1500). The full conversation stays saved.
 - **Listing conversations:** after each answered turn, a small entry (title = the first question, number of turns, times) is kept in a LangGraph Store in the same Postgres; `GET /conversations` lists them, most recently active first.
@@ -235,8 +265,8 @@ This uses the same loader and splitter as the service, without embedding or stor
 | POST | `/upload_document` | Multipart field `file` (one or more PDF, DOCX, TXT or MD files); `scope`: `mine` (default) or `shared` (admins only, else 403). Returns `202` at once: `{jobs: [...], rejected: [{filename, error}]}` (unsupported or empty files are rejected right away); the files are indexed in the background |
 | GET | `/documents/jobs?limit=50` | Your uploads, newest first: `job_id`, `filename`, `size_bytes`, `shared`, `status` (`queued`, `processing`, `ready`, `failed`), `result` (when ready: `status` `created` / `replaced` / `skipped`, `document_id`, `chunks`, …), `error` (when failed), times |
 | GET | `/documents/jobs/{job_id}` | One of your uploads (someone else's is 404) |
-| POST | `/query` | `{"query": "...", "thread_id": "..."}` (`thread_id` optional: leave it out to start a conversation) returns `{thread_id, search_query, answer, cited, sources, model, usage, timings_ms}`; each source has `cited: true/false` |
-| POST | `/query/stream` | Same input, plus optional `"speak": true`. Server-sent events: `sources`, then `token` events (citation markers removed), then `done` with `{cited, usage, thread_id, search_query}` (or `error`). With `speak`, `audio` events arrive between the tokens and `audio_done` (or `audio_error`) before `done` (see Text-to-speech). The thread id is also in the `X-Thread-Id` header |
+| POST | `/query` | `{"query": "...", "thread_id": "..."}` (`thread_id` optional: leave it out to start a conversation) returns `{thread_id, kind, search_query, answer, cited, sources, model, usage, timings_ms}`; each source has `cited: true/false`. `kind`: `question` (answered from the documents), `social` / `off_topic` (a guardrail reply, no sources) or `not_found` (below `MIN_RERANK_SCORE`) |
+| POST | `/query/stream` | Same input, plus optional `"speak": true`. Server-sent events: `sources`, then `token` events (citation markers removed), then `done` with `{cited, usage, thread_id, search_query, kind}` (or `error`). A guardrail reply comes the same way, with `sources` empty. With `speak`, `audio` events arrive between the tokens and `audio_done` (or `audio_error`) before `done` (see Text-to-speech). The thread id is also in the `X-Thread-Id` header |
 | GET | `/conversations?limit=50&offset=0` | Your conversations, most recently active first: `thread_id`, `title`, `turns`, `created_at`, `updated_at` |
 | GET | `/conversations/{thread_id}` | The conversation's questions and answers, oldest first; each answer includes its `sources` |
 | DELETE | `/conversations/{thread_id}` | Deletes one of your conversations (and its list entry) |
