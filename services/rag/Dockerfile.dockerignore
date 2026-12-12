@@ -1,0 +1,11 @@
+# Build context is the repo root: send only what this image needs.
+*
+!pyproject.toml
+!uv.lock
+!services/*/pyproject.toml
+!services/rag/app
+!services/rag/scripts/__init__.py
+!services/rag/scripts/create_user.py
+!services/rag/scripts/delete_ownerless_conversations.py
+**/__pycache__
+**/*.pyc

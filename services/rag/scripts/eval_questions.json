@@ -1,0 +1,30 @@
+{
+  "document": "../../../data/handbook-final-v60_2_45702763540_261210_214233.pdf",
+  "note": "A retrieved chunk counts as a hit when its page range overlaps `pages`. Questions are phrased the way a caller would ask; `kind` says whether the question shares the handbook's wording (exact) or not (paraphrase).",
+  "questions": [
+    {"q": "how many sick days do I get in a year", "pages": [30], "kind": "paraphrase"},
+    {"q": "what is the PF contribution percentage", "pages": [44, 45], "kind": "exact"},
+    {"q": "can I work from home and how do I apply", "pages": [34], "kind": "paraphrase"},
+    {"q": "what's the dress code for men", "pages": [23], "kind": "paraphrase"},
+    {"q": "how long is the notice period when I resign", "pages": [37, 38], "kind": "paraphrase"},
+    {"q": "how many leaves can I take while on probation", "pages": [30, 31], "kind": "paraphrase"},
+    {"q": "do you pay for overtime", "pages": [28], "kind": "exact"},
+    {"q": "what are the office hours and lunch break timing", "pages": [27], "kind": "paraphrase"},
+    {"q": "EOBI contribution", "pages": [45], "kind": "exact"},
+    {"q": "can I do freelancing on the side", "pages": [20], "kind": "exact"},
+    {"q": "when does the salary come into my account", "pages": [19], "kind": "paraphrase"},
+    {"q": "how much maternity leave do women get", "pages": [30, 46], "kind": "paraphrase"},
+    {"q": "what happens to my unused annual leaves at year end", "pages": [29], "kind": "paraphrase"},
+    {"q": "how do I get an advance on my salary", "pages": [35, 36], "kind": "paraphrase"},
+    {"q": "is there a daycare for my kids", "pages": [47], "kind": "exact"},
+    {"q": "who pays for my certifications", "pages": [47], "kind": "paraphrase"},
+    {"q": "what are the password rules", "pages": [42, 43], "kind": "exact"},
+    {"q": "I forgot to check in on the biometric machine what do I do", "pages": [27], "kind": "paraphrase"},
+    {"q": "how do I report harassment and what are the punishments", "pages": [31, 32, 33], "kind": "paraphrase"},
+    {"q": "can I rent a company vehicle for a trip", "pages": [36], "kind": "exact"},
+    {"q": "do I get a bonus for referring a friend", "pages": [37], "kind": "paraphrase"},
+    {"q": "when will I get my first increment", "pages": [45], "kind": "paraphrase"},
+    {"q": "what minimum education do you need for a permanent job", "pages": [24], "kind": "paraphrase"},
+    {"q": "can I eat my lunch at my desk", "pages": [22, 23], "kind": "paraphrase"}
+  ]
+}

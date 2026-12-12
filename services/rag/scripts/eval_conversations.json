@@ -1,0 +1,130 @@
+{
+ "document": "../../../data/handbook-final-v60_2_45702763540_261210_214233.pdf",
+ "note": "Multi-turn conversations; follow-ups lean on earlier turns. pages = where the answer is.",
+ "conversations": [
+  [
+   {
+    "q": "how many annual leaves do I get in a year",
+    "pages": [
+     29
+    ]
+   },
+   {
+    "q": "and while I'm on probation?",
+    "pages": [
+     30,
+     31
+    ]
+   },
+   {
+    "q": "what happens to the ones I don't use by year end",
+    "pages": [
+     29
+    ]
+   }
+  ],
+  [
+   {
+    "q": "what is the PF contribution percentage",
+    "pages": [
+     44,
+     45
+    ]
+   },
+   {
+    "q": "what about EOBI?",
+    "pages": [
+     45
+    ]
+   }
+  ],
+  [
+   {
+    "q": "can I work from home",
+    "pages": [
+     34
+    ]
+   },
+   {
+    "q": "how do I apply for it",
+    "pages": [
+     34
+    ]
+   }
+  ],
+  [
+   {
+    "q": "what's the dress code for men",
+    "pages": [
+     23
+    ]
+   },
+   {
+    "q": "and for female employees?",
+    "pages": [
+     23
+    ]
+   }
+  ],
+  [
+   {
+    "q": "how much maternity leave do women get",
+    "pages": [
+     30,
+     46
+    ]
+   },
+   {
+    "q": "is there something similar for fathers",
+    "pages": [
+     46
+    ]
+   }
+  ],
+  [
+   {
+    "q": "when does the salary come into my account",
+    "pages": [
+     19
+    ]
+   },
+   {
+    "q": "can I get some of it early if I need money",
+    "pages": [
+     35,
+     36
+    ]
+   }
+  ],
+  [
+   {
+    "q": "how long is the notice period when I resign",
+    "pages": [
+     37,
+     38
+    ]
+   },
+   {
+    "q": "does that change during probation",
+    "pages": [
+     37,
+     38
+    ]
+   }
+  ],
+  [
+   {
+    "q": "do you pay for overtime",
+    "pages": [
+     28
+    ]
+   },
+   {
+    "q": "who has to approve it",
+    "pages": [
+     28
+    ]
+   }
+  ]
+ ]
+}

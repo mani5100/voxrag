@@ -1,0 +1,24 @@
+[project]
+name = "voxrag-tts"
+version = "0.1.0"
+description = "VoxRAG text-to-speech: Kyutai Pocket TTS on CPU, streamed over HTTP"
+requires-python = ">=3.13"
+dependencies = [
+    "fastapi>=0.120",
+    "uvicorn[standard]>=0.38",
+    "pydantic-settings>=2.11",
+    "pocket-tts>=4.0.1,<5",
+    "torch>=2.9",
+]
+
+# torch comes from the CPU-only PyTorch index set in the workspace root (../../pyproject.toml).
+
+[dependency-groups]
+dev = [
+    "pytest>=9.2.0",
+    "httpx>=0.28",
+    "openai>=2.6",  # eval script: transcribes the speech back
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

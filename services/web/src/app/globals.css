@@ -1,0 +1,98 @@
+@import "tailwindcss";
+
+/* Design tokens: see DESIGN.md. Each colour has one job. */
+@theme {
+  --color-paper: #f4f5fa;
+  --color-rail: #e6e8f2;
+  --color-line: #cdd1e3;
+  --color-ink: #161b3d;
+  --color-graphite: #565c7a;
+  --color-cobalt: #2e3af0;
+  --color-cobalt-deep: #2129c4;
+  --color-live: #f0532a;
+  /* Voice mode: a deep, low-glare field; cobalt lightened to read on it. */
+  --color-night: #0c1030;
+  --color-signal: #8c93ff;
+
+  --font-sans: var(--font-bricolage), ui-sans-serif, system-ui, sans-serif;
+  --font-serif: var(--font-newsreader), ui-serif, Georgia, serif;
+
+  /* Type scale, ratio 1.25 from 16px */
+  --text-xs: 0.8125rem;
+  --text-xs--line-height: 1.35;
+  --text-base: 1rem;
+  --text-base--line-height: 1.5;
+  --text-lg: 1.25rem;
+  --text-lg--line-height: 1.45;
+  --text-xl: 1.5625rem;
+  --text-xl--line-height: 1.2;
+  --text-2xl: 1.9375rem;
+  --text-2xl--line-height: 1.1;
+  --text-3xl: 2.4375rem;
+  --text-3xl--line-height: 1.05;
+  --text-4xl: 3.8125rem;
+  --text-4xl--line-height: 1;
+
+  --radius-sm: 6px;
+}
+
+@layer base {
+  html {
+    background: var(--color-paper);
+    color: var(--color-ink);
+    font-family: var(--font-sans);
+    font-optical-sizing: auto;
+  }
+
+  ::selection {
+    background: var(--color-cobalt);
+    color: var(--color-paper);
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--color-cobalt);
+    outline-offset: 2px;
+  }
+}
+
+@layer utilities {
+  /* The spoken line: condensed and heavy. Questions, the wordmark, display text. */
+  .type-said {
+    font-family: var(--font-sans);
+    font-variation-settings: "wdth" 75;
+    font-weight: 800;
+    letter-spacing: -0.01em;
+  }
+
+  /* What's read back from the documents. */
+  .type-read {
+    font-family: var(--font-serif);
+    line-height: 1.6;
+  }
+}
+
+/* Speaking signal: bars rising and falling like a voice. */
+@keyframes signal {
+  0%,
+  100% {
+    height: 30%;
+  }
+  50% {
+    height: 100%;
+  }
+}
+
+.signal-bar {
+  height: 30%;
+  animation: signal 0.9s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}

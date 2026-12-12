@@ -1,0 +1,79 @@
+name: voxrag
+
+services:
+  qdrant:
+    image: qdrant/qdrant:v1.20.0
+    restart: unless-stopped
+    ports:
+      - "6333:6333"   # REST + dashboard at http://localhost:6333/dashboard
+      - "6334:6334"   # gRPC
+    volumes:
+      - qdrant_data:/qdrant/storage
+    healthcheck:
+      test: ["CMD-SHELL", "bash -c ':> /dev/tcp/127.0.0.1/6333' || exit 1"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  postgres:
+    # Conversation memory (LangGraph checkpoints).
+    image: postgres:18
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-voxrag}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-voxrag}
+      POSTGRES_DB: ${POSTGRES_DB:-voxrag}
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  tts:
+    # Text-to-speech: Kyutai Pocket TTS on CPU (model baked into the image).
+    build:
+      context: .   # repo root: the uv workspace lock lives there
+      dockerfile: services/tts/Dockerfile
+    image: voxrag/tts:latest
+    restart: unless-stopped
+    env_file:
+      - path: .env
+        required: false
+    ports:
+      - "8001:8000"   # for trying it directly; rag reaches it inside the network
+    cpus: 4         # generation and decoding run in parallel: with 2 CPUs speech is slower than real time
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health')"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 60s
+
+  rag:
+    build:
+      context: .   # repo root: the uv workspace lock lives there
+      dockerfile: services/rag/Dockerfile
+    image: voxrag/rag:latest
+    restart: unless-stopped
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      QDRANT_URL: http://qdrant:6333
+      TTS_URL: http://tts:8000   # rag doesn't wait for tts: text answers work without it
+      CHECKPOINT_DB_URL: postgresql://${POSTGRES_USER:-voxrag}:${POSTGRES_PASSWORD:-voxrag}@postgres:5432/${POSTGRES_DB:-voxrag}
+    ports:
+      - "8000:8000"
+    depends_on:
+      qdrant:
+        condition: service_healthy
+      postgres:
+        condition: service_healthy
+
+volumes:
+  qdrant_data:
+  postgres_data:
