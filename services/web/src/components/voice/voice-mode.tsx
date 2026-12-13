@@ -29,6 +29,7 @@ export function VoiceMode() {
   const [question, setQuestion] = useState("");
   const [answer, setAnswer] = useState("");
   const [sources, setSources] = useState<Source[]>([]);
+  const [widening, setWidening] = useState(false); // the first search found nothing: looking further
   const [notice, setNotice] = useState<string | null>(null);
   const [handsFree, setHandsFree] = useHandsFree();
 
@@ -65,6 +66,7 @@ export function VoiceMode() {
     setQuestion("");
     setAnswer("");
     setSources([]);
+    setWidening(false);
     setPhase("listening");
     try {
       await recorder.start();
@@ -90,6 +92,7 @@ export function VoiceMode() {
     setQuestion("");
     setAnswer("");
     setSources([]);
+    setWidening(false);
 
     const abort = new AbortController();
     controller.current = abort;
@@ -102,7 +105,10 @@ export function VoiceMode() {
       })) {
         if (event.type === "transcript") setQuestion(event.text);
         else if (event.type === "sources") setSources(event.sources);
-        else if (event.type === "token") setAnswer((a) => a + event.text);
+        else if (event.type === "token") {
+          setWidening(false);
+          setAnswer((a) => a + event.text);
+        } else if (event.type === "status") setWidening(true);
         else if (event.type === "audio") {
           getPlayer().enqueue(event.pcm16Base64, event.sampleRate);
           setPhase("answering");
@@ -164,7 +170,9 @@ export function VoiceMode() {
     (phase === "listening" ? "Listening…" : phase === "thinking" ? "Transcribing…" : "Say your question.");
   const cited = sources.filter((s) => s.cited);
   // The big line already says "Listening…"; the status names the other stages.
-  const status = { idle: null, listening: null, thinking: question ? "Finding the answer" : null, answering: "Speaking" }[phase];
+  const status = widening
+    ? "Searching more widely"
+    : { idle: null, listening: null, thinking: question ? "Finding the answer" : null, answering: "Speaking" }[phase];
 
   return (
     <main className="relative isolate flex h-full flex-col overflow-hidden bg-night text-paper">
@@ -192,7 +200,7 @@ export function VoiceMode() {
       <section className="flex min-h-0 flex-1 flex-col justify-end px-6 pb-8 md:px-12 md:pb-12">
         <div className="min-h-0 overflow-y-auto pb-4 [scrollbar-color:rgb(244_245_250/0.2)_transparent] [scrollbar-width:thin]">
           <p className="flex h-6 items-center gap-2 text-sm font-medium text-signal" role="status">
-            {phase === "answering" && <SignalBars />}
+            {phase === "answering" && !widening && <SignalBars />}
             {status}
           </p>
           <h1

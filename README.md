@@ -43,7 +43,7 @@ services/
         splitter.py       # MarkdownSectionSplitter (LangChain document transformer) around the section-aware chunker
       graphs/
         ingestion.py      # LangGraph: check_duplicate -> load -> split -> store -> replace_old_versions
-        query.py          # LangGraph: [transcribe] -> understand (guardrail ‖ rewrite + search) -> rerank -> generate | reply (with memory)
+        query.py          # LangGraph: [transcribe] -> understand (guardrail ‖ rewrite + search) -> rerank -> generate [-> widen -> generate] -> finish | reply (with memory)
     scripts/
       create_user.py      # make an account or an admin from the command line
       smoke_test.py       # end-to-end check of a running service with two throwaway users
@@ -52,6 +52,7 @@ services/
       eval_retrieval.py   # compare dense / sparse / hybrid retrieval on a labeled question set
       eval_generation.py  # check answers against the answer rules
       eval_guardrail.py   # guardrail accuracy and speed; rerank scores for MIN_RERANK_SCORE
+      eval_widen.py       # second-chance search: rescued questions, made-up answers, latency
       eval_conversation.py # follow-up questions: retrieval with vs without rewriting
       eval_transcription.py # spoken questions: word error rate, retrieval, latency, cost
     tests/                # offline tests (uv run pytest)
@@ -107,6 +108,7 @@ To check a running RAG service end to end: `cd services/rag && uv run python -m 
 | Retrieval | Hybrid: top 30 by OpenAI embedding + top 30 by BM25 (computed by Qdrant from the section + chunk text), fused with Reciprocal Rank Fusion into 10 candidates. `dense` / `sparse` modes for comparison | `RETRIEVAL_MODE`, `RETRIEVAL_PREFETCH`, `RETRIEVAL_TOP_K` |
 | Reranking | `CrossEncoderCompressor` (LangChain document compressor; scores section + text, keeps the scores): `cross-encoder/ms-marco-MiniLM-L-6-v2` (CPU, built into the image), reranks the 10 candidates (~40 ms each on CPU), keeps top 3 | `RERANKER_MODEL`, `RERANK_TOP_N` |
 | Guardrail | Before anything is searched, `gpt-4o-mini` (structured output) sorts the message into `question`, `social` or `off_topic` by its kind, never its topic. It runs at the same time as the follow-up rewrite and the search, so questions don't wait for it (see Guardrail below) | `GUARDRAIL_ENABLED`, `GUARD_MAX_TOKENS`, `MIN_RERANK_SCORE` |
+| Second-chance search | Only when the answer is "couldn't find": the question is rewritten into 3 differently worded search queries (multi-query, `gpt-4o-mini` structured output), searched at the same time, fused with the first search by RRF; the best 8 are reranked against every query (each passage keeps its best score) and answered once more (see Second-chance search below) | `WIDEN_ENABLED`, `WIDEN_QUERIES`, `WIDEN_POOL` |
 | Generation | `ChatPromptTemplate` \| `ChatOpenAI` (`gpt-4o-mini`). Short plain-text answers (no Markdown, written to read aloud), strictly from the retrieved passages; says "I couldn't find that in the documents." otherwise. The model marks sources as [n]; the markers are removed from the text and returned as `cited`. Prompt: `app/core/prompts.py` | `LLM_MODEL`, `LLM_TEMPERATURE`, `LLM_MAX_TOKENS` |
 
 If the collection's vector size doesn't match `EMBEDDING_DIM`, the service refuses to start, so vectors from two models never get mixed.
@@ -131,13 +133,42 @@ stop an answer. Replies are saved in the conversation like answers. A conversati
 with small talk is titled after its first real question.
 
 `MIN_RERANK_SCORE` (off by default) skips the answer model when even the best passage scores
-below it, and answers "couldn't find" straight away.
+below it: the question goes straight to the second-chance search (or, with that off, gets
+"couldn't find").
 
 On the test set (`scripts/eval_guardrail.py`, 72 messages: greetings in several languages,
 off-topic requests, the 24 handbook questions and tricky follow-ups), every message got the right
 kind and no question was blocked. The check takes about 0.7 s and is hidden behind the search,
 which takes about 1.7 s. Rerank scores of answerable and unanswerable questions overlap on the
 handbook (lowest answerable −8.67, highest unanswerable −8.04), so `MIN_RERANK_SCORE` stays off.
+
+**Second-chance search.** People don't always use the document's words: "can I drop off my little
+ones while I'm at work?" doesn't share a word with "Daycare Facility", so the first search can
+miss a passage that is there. When the first answer is "I couldn't find that in the documents.",
+the `widen` node asks `gpt-4o-mini` for 3 differently worded search queries (synonyms, the formal
+term, a more specific and a more general version), searches them at the same time, fuses the
+results with the first search's (reciprocal rank fusion) and reranks the best 8 against every
+query, the user's included. Each passage keeps its best score, so a passage found by a
+better-worded query isn't thrown away for not matching the user's words (reranking against the
+user's question alone rescued nothing in testing). The answer model then answers once more, for
+the user's own question. There is one retry at most; if nothing is found again, the answer is
+"couldn't find". The turn is saved once, with the final answer.
+
+It costs nothing on questions the first search answers: the trigger is the "couldn't find"
+sentence itself, not an extra check. While streaming, a first "couldn't find" is held back (only
+that exact sentence: "I couldn't find X, but..." streams normally), a `status` event says a wider
+search is running, and in voice mode "Let me look a bit further." is spoken so the wait isn't
+silent. If the rewrite fails, the first answer stands.
+
+On `scripts/eval_widen.py` (the 24 handbook questions as written and as people casually say
+them, `eval_casual_questions.json`, plus 16 questions the handbook can't answer): the questions
+as written were all answered on the first try (the second search never ran). The casual ones went
+from 20/24 to 24/24 answered with the right passage, nothing got worse, and all 16 unanswerable
+questions still got "couldn't find" (no made-up answers). The second try adds about 4.7 s (p90
+5.7 s: rewrite 1 s, search 0.3 s, rerank 2.7 s on a busy CPU), paid only by questions the first
+search couldn't answer. Multi-query on every question was not used: studies find its gain mostly
+vanishes after reranking, while running it only when the first search fails keeps most of the
+gain for a fraction of the cost.
 
 **Background indexing.** An upload is stored as a job in Postgres (`voxrag_ingestion_jobs`,
 with the file's bytes until it's processed) and the request returns at once. `INGEST_WORKERS`
@@ -265,8 +296,8 @@ This uses the same loader and splitter as the service, without embedding or stor
 | POST | `/upload_document` | Multipart field `file` (one or more PDF, DOCX, TXT or MD files); `scope`: `mine` (default) or `shared` (admins only, else 403). Returns `202` at once: `{jobs: [...], rejected: [{filename, error}]}` (unsupported or empty files are rejected right away); the files are indexed in the background |
 | GET | `/documents/jobs?limit=50` | Your uploads, newest first: `job_id`, `filename`, `size_bytes`, `shared`, `status` (`queued`, `processing`, `ready`, `failed`), `result` (when ready: `status` `created` / `replaced` / `skipped`, `document_id`, `chunks`, …), `error` (when failed), times |
 | GET | `/documents/jobs/{job_id}` | One of your uploads (someone else's is 404) |
-| POST | `/query` | `{"query": "...", "thread_id": "..."}` (`thread_id` optional: leave it out to start a conversation) returns `{thread_id, kind, search_query, answer, cited, sources, model, usage, timings_ms}`; each source has `cited: true/false`. `kind`: `question` (answered from the documents), `social` / `off_topic` (a guardrail reply, no sources) or `not_found` (below `MIN_RERANK_SCORE`) |
-| POST | `/query/stream` | Same input, plus optional `"speak": true`. Server-sent events: `sources`, then `token` events (citation markers removed), then `done` with `{cited, usage, thread_id, search_query, kind}` (or `error`). A guardrail reply comes the same way, with `sources` empty. With `speak`, `audio` events arrive between the tokens and `audio_done` (or `audio_error`) before `done` (see Text-to-speech). The thread id is also in the `X-Thread-Id` header |
+| POST | `/query` | `{"query": "...", "thread_id": "..."}` (`thread_id` optional: leave it out to start a conversation) returns `{thread_id, kind, search_query, widened, answer, cited, sources, model, usage, timings_ms}`; each source has `cited: true/false`. `kind`: `question` (answered from the documents), `social` / `off_topic` (a guardrail reply, no sources) or `not_found` (below `MIN_RERANK_SCORE` with the second-chance search off). `widened`: answered after the second-chance search (`timings_ms.widen` then says how long it took) |
+| POST | `/query/stream` | Same input, plus optional `"speak": true`. Server-sent events: `sources`, then `token` events (citation markers removed), then `done` with `{cited, usage, thread_id, search_query, kind, widened}` (or `error`). A guardrail reply comes the same way, with `sources` empty. If the first answer is "couldn't find", it isn't sent: a `status` event `{stage: "widening", message}` comes instead, then a second `sources` event (replacing the first) and the second answer's `token`s. With `speak`, `audio` events arrive between the tokens and `audio_done` (or `audio_error`) before `done` (see Text-to-speech). The thread id is also in the `X-Thread-Id` header |
 | GET | `/conversations?limit=50&offset=0` | Your conversations, most recently active first: `thread_id`, `title`, `turns`, `created_at`, `updated_at` |
 | GET | `/conversations/{thread_id}` | The conversation's questions and answers, oldest first; each answer includes its `sources` |
 | DELETE | `/conversations/{thread_id}` | Deletes one of your conversations (and its list entry) |

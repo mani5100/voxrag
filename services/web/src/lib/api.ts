@@ -98,10 +98,12 @@ export type StreamEvent =
   | { type: "transcript"; text: string; model: string; usage: Usage }
   | { type: "sources"; sources: Source[] }
   | { type: "token"; text: string }
+  /** The first search found nothing: a wider one is running (the answer follows, with new sources). */
+  | { type: "status"; stage: string; message: string }
   | { type: "audio"; seq: number; sentence: number; text?: string; pcm16Base64: string; sampleRate: number }
   | { type: "audio_done"; chunks: number; sentences: number }
   | { type: "audio_error"; error: string }
-  | { type: "done"; cited: number[]; usage: Usage; threadId: string; searchQuery: string }
+  | { type: "done"; cited: number[]; usage: Usage; threadId: string; searchQuery: string; widened: boolean }
   | { type: "error"; error: string };
 
 // ── Requests ───────────────────────────────────────────────────────────
@@ -232,6 +234,9 @@ async function* toStreamEvents(response: Response): AsyncGenerator<StreamEvent> 
       case "token":
         yield { type: "token", text: String(data) };
         break;
+      case "status":
+        yield { type: "status", stage: String(d.stage), message: String(d.message) };
+        break;
       case "audio":
         yield {
           type: "audio",
@@ -255,6 +260,7 @@ async function* toStreamEvents(response: Response): AsyncGenerator<StreamEvent> 
           usage: d.usage as Usage,
           threadId: String(d.thread_id),
           searchQuery: String(d.search_query),
+          widened: Boolean(d.widened),
         };
         break;
       case "error":

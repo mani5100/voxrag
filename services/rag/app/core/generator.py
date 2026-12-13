@@ -15,7 +15,7 @@ from langchain_core.runnables import Runnable, RunnableLambda
 from langchain_openai import ChatOpenAI
 from pydantic import BaseModel, Field
 
-from app.core.prompts import CONDENSE_PROMPT, GUARD_PROMPT, NOT_FOUND, SYSTEM_PROMPT
+from app.core.prompts import CONDENSE_PROMPT, GUARD_PROMPT, MULTI_QUERY_PROMPT, NOT_FOUND, SYSTEM_PROMPT
 from app.core.vectorstore import cite
 
 # Citation markers the model writes after sentences: [2], [1][3] (repeated), [1, 3].
@@ -93,6 +93,45 @@ class CitationFilter:
     @property
     def cited(self) -> list[int]:
         return sorted(self._cited)
+
+
+def _plain(text: str) -> str:
+    return " ".join(text.lower().split()).rstrip(".")
+
+
+def is_not_found(text: str) -> bool:
+    """The answer is the "couldn't find" sentence and nothing else (case, spacing and the final
+    full stop don't matter)."""
+    return _plain(text) == _plain(NOT_FOUND)
+
+
+class NotFoundGate:
+    """Streams an answer, but holds it back while it could still be just the "couldn't find"
+    sentence: if the answer turns out to be exactly that, the caller can drop it (and search
+    again) instead of showing or speaking it. Anything else is let through the moment it differs,
+    so "I couldn't find X, but ..." and every normal answer stream with no delay beyond a word."""
+
+    def __init__(self):
+        self._held = ""
+        self._open = False
+
+    def feed(self, piece: str) -> str:
+        if self._open:
+            return piece
+        self._held += piece
+        if " ".join(NOT_FOUND.lower().split()).startswith(" ".join(self._held.lower().split())):
+            return ""  # still could be the sentence (or its start)
+        self._open = True
+        out, self._held = self._held, ""
+        return out
+
+    def flush(self) -> str:
+        """The held text, to send after all (the answer was the sentence, and it's final)."""
+        out, self._held = self._held, ""
+        return out
+
+    def discard(self) -> None:
+        self._held = ""
 
 
 @dataclass
@@ -189,6 +228,31 @@ def guard_chain(llm: ChatOpenAI) -> Runnable:
     Input: {"history": [...], "question": ...}; output: GuardDecision."""
     to_prompt = RunnableLambda(lambda x: {"transcript": transcript(x["history"]) or "(none)", "question": x["question"]})
     return to_prompt | GUARD_PROMPT_TEMPLATE | llm.with_structured_output(GuardDecision)
+
+
+class QueryVariants(BaseModel):
+    """Differently worded search queries for one question (see MULTI_QUERY_PROMPT)."""
+    queries: list[str] = Field(description="Short search queries, each worded differently")
+
+
+MULTI_QUERY_TEMPLATE = ChatPromptTemplate.from_messages([
+    ("system", MULTI_QUERY_PROMPT),
+    ("human", "Question: {question}"),
+])
+
+
+def multi_query_chain(llm: ChatOpenAI, n: int = 3) -> Runnable:
+    """Rewrites a question into `n` differently worded search queries.
+    Input: {"question": ...}; output: list[str] (at most n, without blanks or repeats)."""
+    def tidy_queries(variants: QueryVariants) -> list[str]:
+        out: list[str] = []
+        for q in variants.queries:
+            q = " ".join(q.split())
+            if q and q.lower() not in {o.lower() for o in out}:
+                out.append(q)
+        return out[:n]
+    return (RunnableLambda(lambda x: {"question": x["question"], "n": n}) | MULTI_QUERY_TEMPLATE
+            | llm.with_structured_output(QueryVariants) | RunnableLambda(tidy_queries))
 
 
 def recent_history(messages: list[BaseMessage], max_tokens: int) -> list[BaseMessage]:

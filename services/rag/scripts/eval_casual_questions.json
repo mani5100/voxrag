@@ -1,0 +1,183 @@
+{
+  "document": "../../../data/handbook-final-v60_2_45702763540_261210_214233.pdf",
+  "note": "The questions of eval_questions.json reworded the way people casually ask out loud, without the document's own terms (written once by gpt-4o-mini, reviewed by hand). Used by eval_widen.py to measure the second-chance search. pages: where the answer is.",
+  "questions": [
+    {
+      "q": "How many days can I take off when I'm not feeling well each year?",
+      "original": "how many sick days do I get in a year",
+      "pages": [
+        30
+      ]
+    },
+    {
+      "q": "How much do we put into that savings fund each month?",
+      "original": "what is the PF contribution percentage",
+      "pages": [
+        44,
+        45
+      ]
+    },
+    {
+      "q": "Is it possible for me to do my job from home, and what’s the process to set that up?",
+      "original": "can I work from home and how do I apply",
+      "pages": [
+        34
+      ]
+    },
+    {
+      "q": "What kind of clothes are guys supposed to wear here?",
+      "original": "what's the dress code for men",
+      "pages": [
+        23
+      ]
+    },
+    {
+      "q": "How much time do I have to give before I leave the job?",
+      "original": "how long is the notice period when I resign",
+      "pages": [
+        37,
+        38
+      ]
+    },
+    {
+      "q": "How many days off can I take while I'm still in the new job period?",
+      "original": "how many leaves can I take while on probation",
+      "pages": [
+        30,
+        31
+      ]
+    },
+    {
+      "q": "Do you guys give extra money for the hours worked beyond the usual time?",
+      "original": "do you pay for overtime",
+      "pages": [
+        28
+      ]
+    },
+    {
+      "q": "What time do we start and finish work, and when do we get to take a break for lunch?",
+      "original": "what are the office hours and lunch break timing",
+      "pages": [
+        27
+      ]
+    },
+    {
+      "q": "How does the thing we pay into for retirement work?",
+      "original": "EOBI contribution",
+      "pages": [
+        45
+      ]
+    },
+    {
+      "q": "Is it cool if I take on some extra work outside of my main job?",
+      "original": "can I do freelancing on the side",
+      "pages": [
+        20
+      ]
+    },
+    {
+      "q": "When can I expect the money to show up in my bank account?",
+      "original": "when does the salary come into my account",
+      "pages": [
+        19
+      ]
+    },
+    {
+      "q": "How much time off do new moms get after having a baby?",
+      "original": "how much maternity leave do women get",
+      "pages": [
+        30,
+        46
+      ]
+    },
+    {
+      "q": "What happens to the days off I haven't taken by the end of the year?",
+      "original": "what happens to my unused annual leaves at year end",
+      "pages": [
+        29
+      ]
+    },
+    {
+      "q": "What’s the process for getting some of my pay before the usual payday?",
+      "original": "how do I get an advance on my salary",
+      "pages": [
+        35,
+        36
+      ]
+    },
+    {
+      "q": "Is there a place where I can drop off my little ones while I'm at work?",
+      "original": "is there a daycare for my kids",
+      "pages": [
+        47
+      ]
+    },
+    {
+      "q": "Who's covering the costs for my training programs?",
+      "original": "who pays for my certifications",
+      "pages": [
+        47
+      ]
+    },
+    {
+      "q": "What are the guidelines for creating a safe passcode?",
+      "original": "what are the password rules",
+      "pages": [
+        42,
+        43
+      ]
+    },
+    {
+      "q": "I forgot to punch in on that fingerprint thing, what should I do?",
+      "original": "I forgot to check in on the biometric machine what do I do",
+      "pages": [
+        27
+      ]
+    },
+    {
+      "q": "What’s the process for letting someone know about bad behavior at work, and what happens to the person who did it?",
+      "original": "how do I report harassment and what are the punishments",
+      "pages": [
+        31,
+        32,
+        33
+      ]
+    },
+    {
+      "q": "Is it cool if I borrow a work car for a trip?",
+      "original": "can I rent a company vehicle for a trip",
+      "pages": [
+        36
+      ]
+    },
+    {
+      "q": "If I tell someone about a job here and they get hired, do I get some extra money?",
+      "original": "do I get a bonus for referring a friend",
+      "pages": [
+        37
+      ]
+    },
+    {
+      "q": "When will I see my first pay raise?",
+      "original": "when will I get my first increment",
+      "pages": [
+        45
+      ]
+    },
+    {
+      "q": "What's the least amount of schooling you need to get a full-time position here?",
+      "original": "what minimum education do you need for a permanent job",
+      "pages": [
+        24
+      ]
+    },
+    {
+      "q": "Is it cool if I have my lunch at my workspace?",
+      "original": "can I eat my lunch at my desk",
+      "pages": [
+        22,
+        23
+      ]
+    }
+  ]
+}

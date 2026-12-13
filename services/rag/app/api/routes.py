@@ -19,11 +19,14 @@ from app.api.auth import CurrentUser, current_user
 from app.api.limits import check_limit
 from app.core.file_checks import UploadRejected, check_upload
 from app.core.conversations import checkpoint_thread
-from app.core.generator import CitationFilter, message_sources, source_list as _sources
+from app.core.generator import CitationFilter, NotFoundGate, message_sources, source_list as _sources
+from app.core.prompts import WIDEN_SPOKEN, WIDEN_STATUS
 from app.core.speech import SentenceBuffer
 from app.core.transcriber import AudioInput, NoSpeechError
 from app.core.vectorstore import OWNER, SHARED
-from app.graphs.query import GENERATE_NODE, REPLY_NODE, UNDERSTAND_NODE, display_text, thread_config
+from app.graphs.query import (
+    FINISH_NODE, GENERATE_NODE, REPLY_NODE, UNDERSTAND_NODE, WIDEN_NODE, display_text, thread_config,
+)
 from app.schemas import THREAD_ID_PATTERN, QueryRequest, SpeakRequest
 
 logger = logging.getLogger(__name__)
@@ -125,6 +128,8 @@ def _timings(timings: dict) -> dict:
     }
     if "guard" in timings:
         out["guard"] = round(timings["guard"])
+    if "widen" in timings:  # the second-chance search (generation then includes both answers)
+        out["widen"] = round(timings["widen"])
     if "transcription" in timings:
         out["transcription"] = round(timings["transcription"])
     return out
@@ -153,6 +158,7 @@ async def _run_query(request: Request, user_id: str, inputs: dict, thread_id: st
         # not_found (no passage scored high enough)
         "kind": state.get("kind", "question"),
         "search_query": state["search_query"],
+        "widened": bool(state.get("widened")),  # answered after the second-chance search
         "answer": answer.text,
         "cited": answer.cited,
         "sources": _sources(state.get("documents", []), answer.cited),
@@ -174,7 +180,10 @@ async def _stream_query(request: Request, user_id: str, inputs: dict, thread_id:
                         speak: bool = False) -> StreamingResponse:
     """Server-sent events: `transcript` (spoken questions only), one `sources` event, then `token`
     events (plain text, citation markers already removed), then `done` with
-    {cited, usage, thread_id, search_query, kind} (or `error`). Also an `X-Thread-Id` header.
+    {cited, usage, thread_id, search_query, kind, widened} (or `error`). Also an `X-Thread-Id` header.
+    If the first answer is "couldn't find", it isn't sent: a `status` event
+    {stage: "widening", message} says a wider search is running, a second `sources` event replaces
+    the first, and the second answer's `token`s follow (`done.widened` is true).
     A greeting or other guardrail reply has no passages: `sources` is [] and the reply comes as
     `token`s like an answer (and is spoken with speak=True).
 
@@ -228,8 +237,11 @@ async def _stream_query(request: Request, user_id: str, inputs: dict, thread_id:
 
     async def writer() -> None:
         citations = CitationFilter(len(documents))
+        # The first answer may be just "couldn't find", to be replaced by a wider search: hold it back.
+        gate = NotFoundGate() if request.app.state.settings.widen_enabled else None
         buffer = SentenceBuffer(request.app.state.settings.tts_min_chars) if speak else None
         speaking = asyncio.create_task(speaker()) if speak else None
+        retried = widened = False
 
         async def emit(piece: str) -> None:
             await out.put(_sse("token", piece))
@@ -243,22 +255,47 @@ async def _stream_query(request: Request, user_id: str, inputs: dict, thread_id:
                 if mode == "messages":
                     chunk, meta = payload
                     # Only the answer model's streamed chunks: the "messages" stream also replays
-                    # the question/answer messages the node saves to the conversation.
+                    # the question/answer messages saved to the conversation.
                     if (isinstance(chunk, AIMessageChunk) and meta.get("langgraph_node") == GENERATE_NODE
                             and chunk.text):
-                        if piece := citations.feed(chunk.text):
+                        piece = citations.feed(chunk.text)
+                        if piece and gate:
+                            piece = gate.feed(piece)
+                        if piece:
                             await emit(piece)
                 elif GENERATE_NODE in payload:
-                    if tail := citations.flush():
-                        await emit(tail)
-                    answer = payload[GENERATE_NODE]["answer"]
-                    done = {"cited": answer.cited, "usage": answer.usage,
-                            "thread_id": thread_id, "search_query": search_query, "kind": "question"}
+                    tail = citations.flush()
+                    if payload[GENERATE_NODE].get("retry"):  # "couldn't find": search more widely
+                        if gate:
+                            gate.discard()
+                        retried = True
+                        await out.put(_sse("status", {"stage": "widening", "message": WIDEN_STATUS}))
+                        if speak:  # not silent while it searches (spoken only, not part of the answer)
+                            await sentences.put(WIDEN_SPOKEN)
+                    else:
+                        if gate:
+                            tail = gate.feed(tail) + gate.flush() if tail else gate.flush()
+                        if tail:
+                            await emit(tail)
+                    gate = None  # a second answer streams freely
+                elif WIDEN_NODE in payload:
+                    update = payload[WIDEN_NODE]
+                    if update.get("widened"):
+                        widened = True
+                        citations = CitationFilter(len(update["documents"]))
+                        await out.put(_sse("sources", _sources(update["documents"])))
+                elif FINISH_NODE in payload:
+                    answer = payload[FINISH_NODE]["answer"]
+                    if retried and not widened:  # the wider search couldn't run: the first answer stands
+                        await emit(answer.text)
+                    done = {"cited": answer.cited, "usage": answer.usage, "thread_id": thread_id,
+                            "search_query": search_query, "kind": "question", "widened": widened}
                 elif REPLY_NODE in payload:  # a greeting, off-topic or not-found reply: whole, at once
                     answer = payload[REPLY_NODE]["answer"]
                     await emit(answer.text)
                     done = {"cited": [], "usage": answer.usage, "thread_id": thread_id,
-                            "search_query": search_query, "kind": payload[REPLY_NODE]["kind"]}
+                            "search_query": search_query, "kind": payload[REPLY_NODE]["kind"],
+                            "widened": False}
             if speaking:
                 if buffer and (rest := buffer.flush()):
                     await sentences.put(rest)

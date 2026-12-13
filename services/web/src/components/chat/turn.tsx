@@ -11,6 +11,8 @@ export type Turn = {
   answer: string;
   sources: Source[];
   status: TurnStatus;
+  /** What the search is doing while there's no answer yet (e.g. searching more widely). */
+  note?: string;
   error?: string;
   /** Asked by voice: the question is the transcript, filled in when it arrives. */
   spoken?: boolean;
@@ -44,7 +46,7 @@ export function TurnView({ turn, speaking = false, onRetry }: { turn: Turn; spea
           </p>
         ) : writing ? (
           <p className="text-graphite">
-            Searching your documents
+            {turn.note ?? "Searching your documents"}
             <Caret />
           </p>
         ) : null}

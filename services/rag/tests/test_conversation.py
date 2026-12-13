@@ -153,10 +153,14 @@ async def test_streamed_answer_tokens_are_not_repeated():
     chunks, other = [], []
     async for mode, payload in graph.astream({"question": "second", "timings": {}}, thread_config(USER, "t1"),
                                              stream_mode=["updates", "messages"], durability="exit"):
-        if mode == "messages" and payload[1].get("langgraph_node") == "generate":
-            (chunks if isinstance(payload[0], AIMessageChunk) else other).append(payload[0].text)
+        if mode != "messages":
+            continue
+        if payload[1].get("langgraph_node") == "generate" and isinstance(payload[0], AIMessageChunk):
+            chunks.append(payload[0].text)
+        elif not isinstance(payload[0], AIMessageChunk):
+            other.append(payload[0].text)
     assert "".join(chunks) == "Second answer [1]."
-    assert other  # the replayed messages exist, so the filter in /query/stream is needed
+    assert other  # saved messages are replayed (from `finish`), so /query/stream filters by node and type
 
 
 # --- Spoken questions --------------------------------------------------------------------------

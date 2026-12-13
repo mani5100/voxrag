@@ -46,6 +46,14 @@ class Settings(BaseSettings):
     # calling the LLM. None = off. Pick it from scripts/eval_guardrail.py's measured scores.
     min_rerank_score: float | None = None
 
+    # Second-chance search: when the answer is "couldn't find", the question is rewritten into
+    # several search queries, their results fused, reranked against every query (each passage
+    # keeps its best score) and answered once more. Off = answer "couldn't find" straight away.
+    widen_enabled: bool = True
+    widen_queries: int = 3  # extra queries written by the LLM (the original is kept too)
+    widen_pool: int = 8  # fused candidates reranked (cost grows with pool x queries)
+    widen_max_tokens: int = 150
+
     # Speech-to-text (OpenAI). gpt-4o-mini-transcribe shuts down on 26 Feb 2027: then use gpt-transcribe.
     transcribe_model: str = "gpt-4o-mini-transcribe"
     transcribe_language: str | None = "en"  # ISO-639-1; empty = detect from the audio

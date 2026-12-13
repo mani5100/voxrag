@@ -147,6 +147,9 @@ function ChatThread({
           case "token":
             update(id, (t) => ({ answer: t.answer + event.text }));
             break;
+          case "status":
+            update(id, () => ({ note: event.message }));
+            break;
           case "audio":
             getPlayer().enqueue(event.pcm16Base64, event.sampleRate);
             setSpeakingTurn(id);
