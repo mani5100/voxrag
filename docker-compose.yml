@@ -1,4 +1,5 @@
 name: voxrag
+# docker compose up --build  ->  the app at http://localhost:3000
 
 services:
   qdrant:
@@ -67,12 +68,39 @@ services:
       TTS_URL: http://tts:8000   # rag doesn't wait for tts: text answers work without it
       CHECKPOINT_DB_URL: postgresql://${POSTGRES_USER:-voxrag}:${POSTGRES_PASSWORD:-voxrag}@postgres:5432/${POSTGRES_DB:-voxrag}
     ports:
-      - "8000:8000"
+      - "8000:8000"   # the API, for scripts and trying it directly; the web app reaches it inside the network
     depends_on:
       qdrant:
         condition: service_healthy
       postgres:
         condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health')"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 60s
+
+  web:
+    # The app people use: sign in, chat, voice, documents. It calls the RAG API from the server
+    # side (the browser only talks to this app), adding the signed-in user's token.
+    build:
+      context: ./services/web
+    image: voxrag/web:latest
+    restart: unless-stopped
+    environment:
+      RAG_URL: http://rag:8000
+    ports:
+      - "3000:3000"   # open http://localhost:3000
+    depends_on:
+      rag:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/login').then(r => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 15s
 
 volumes:
   qdrant_data:

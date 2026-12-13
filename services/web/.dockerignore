@@ -1,0 +1,9 @@
+# Installed and built inside the image.
+node_modules
+.next
+tsconfig.tsbuildinfo
+# Never bake secrets or local settings into the image: RAG_URL is set when the container starts.
+.env*
+!.env.example
+.git
+*.md

@@ -5,6 +5,8 @@ import type { NextConfig } from "next";
 const nextConfig: NextConfig = {
   // Dev only: lets `next dev` be opened through a Cloudflare quick tunnel (cloudflared).
   allowedDevOrigins: ["*.trycloudflare.com"],
+  // The Docker image runs .next/standalone/server.js: only the files the app needs, no node_modules.
+  output: "standalone",
   cacheComponents: true,
   partialPrefetching: true,
   async redirects() {

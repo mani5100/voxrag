@@ -7,7 +7,7 @@ It is multi-user: everyone signs in, uploads their own documents (indexed in the
 The RAG service is built on **LangChain** (loaders, splitter, embeddings, vector store, reranker, prompt and chat model are LangChain components) and **LangGraph** (ingestion and question answering are graphs; conversation memory is a LangGraph checkpointer), served by FastAPI.
 
 ```
-docker-compose.yml        # compose project "voxrag": qdrant + postgres + tts + rag
+docker-compose.yml        # compose project "voxrag": qdrant + postgres + tts + rag + web
 pyproject.toml, uv.lock   # uv workspace: one lock and one .venv for both services
 .env.example              # copy to .env
 data/                     # local documents for testing (git-ignored)
@@ -64,7 +64,8 @@ services/
       config.py
     scripts/eval_tts.py   # speed on this machine + round-trip word error rate, WAVs to listen to
     tests/
-  web/                    # frontend (Next.js, in progress): cd services/web && npm run dev -> http://localhost:3000
+  web/                    # the app (Next.js): sign in, chat, voice, documents, account
+    Dockerfile            # standalone Next.js server; RAG_URL set when the container starts
 ```
 
 ## Run
@@ -76,9 +77,18 @@ docker compose up --build
 docker compose exec rag python -m scripts.create_user you@example.com --admin
 ```
 
+- The app: http://localhost:3000 (sign up, or sign in with the admin made above)
 - RAG API: http://localhost:8000 (OpenAPI docs at `/docs`; every endpoint but `/health` and `/auth/*` needs `Authorization: Bearer <token>` from `/auth/login`)
 - TTS service: http://localhost:8001 (`/docs`; the RAG service calls it, clients don't need to)
 - Qdrant dashboard: http://localhost:6333/dashboard
+
+The first build downloads the reranker, the TTS model and voice, and the web fonts into the
+images, so the containers start without downloading anything. Accounts and conversations live in
+the `postgres_data` volume and documents in `qdrant_data`: they survive `docker compose down`
+(not `down -v`). Inside Docker the web app calls the RAG API, so the RAG service sees every
+browser as the web container: the sign-up limit (`RATE_REGISTRATIONS_PER_HOUR`) is shared by
+everyone. Leave `TRUST_FORWARDED_FOR` off unless a reverse proxy you run in front replaces
+`X-Forwarded-For`; the web app passes on whatever the browser sends.
 
 ### Running without Docker
 
@@ -91,6 +101,8 @@ cd services/rag
 OPENAI_API_KEY=... uv run uvicorn app.main:app --reload
 # text-to-speech, in another terminal:
 cd services/tts && uv run uvicorn app.main:app --port 8001
+# the app, in another terminal (RAG_URL defaults to http://localhost:8000):
+cd services/web && npm install && npm run dev   # http://localhost:3000
 ```
 
 Tests run from each service's folder: `uv run pytest`. Some RAG tests use the local Qdrant and Postgres (throwaway collections and tables, removed afterwards) and are skipped when those aren't running.
